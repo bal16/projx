@@ -25,7 +25,7 @@ func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "pjx",
 		Short:   "projx - universal project manager for developers",
-		Version: "0.2.0",
+		Version: Version,
 		Long: `pjx manages your projects/workspaces with aliases, tags, groups and
 git status, and launches them in your preferred editor (zed, vscode, nvim, ...).
 
@@ -86,12 +86,12 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print version",
 		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Println("pjx 0.2.0")
+			fmt.Println("pjx " + Version)
 			if showPlugins {
 				fmt.Println("plugins:")
-				fmt.Println("  noctalia: 0.2.0 (plugins/project-manager)")
-				fmt.Println("  dms:      0.2.0 (plugins/dms)")
-				fmt.Println("  dms-widget: 0.2.0 (plugins/dms-widget)")
+				fmt.Printf("  noctalia:   %s (plugins/project-manager)\n", Version)
+				fmt.Printf("  dms:        %s (plugins/dms)\n", Version)
+				fmt.Printf("  dms-widget: %s (plugins/dms-widget)\n", Version)
 			}
 		},
 	}

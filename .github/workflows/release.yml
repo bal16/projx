@@ -1,0 +1,208 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, verify, and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check installer script syntax
+        run: sh -n install.sh
+
+      - name: Verify tag version matches application version
+        id: meta
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          BASE_VERSION="${TAG_VERSION%%-*}"
+
+          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+          CLI_VERSION="$(sed -n 's/^var Version = "\([^"]*\)"/\1/p' internal/cli/version.go | head -n1)"
+          DMS_VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' plugins/dms/plugin.json | head -n1)"
+          DMS_WIDGET_VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' plugins/dms-widget/plugin.json | head -n1)"
+          NOCTALIA_VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' plugins/project-manager/plugin.toml | head -n1)"
+
+          for pair in \
+            "VERSION:${FILE_VERSION}" \
+            "internal/cli/version.go:${CLI_VERSION}" \
+            "plugins/dms/plugin.json:${DMS_VERSION}" \
+            "plugins/dms-widget/plugin.json:${DMS_WIDGET_VERSION}" \
+            "plugins/project-manager/plugin.toml:${NOCTALIA_VERSION}"; do
+            file="${pair%%:*}"
+            actual="${pair#*:}"
+            if [ "$BASE_VERSION" != "$actual" ]; then
+              echo "::error::Tag version ($BASE_VERSION) does not match ${file} ($actual)"
+              exit 1
+            fi
+          done
+
+          if [[ "$TAG_VERSION" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${TAG_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run vet and tests
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build release binaries
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            outdir="dist/pjx-${VERSION}-${os}-${arch}"
+            mkdir -p "$outdir"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build \
+              -trimpath \
+              -ldflags "-s -w -X github.com/bal16/projx/internal/cli.Version=${VERSION}" \
+              -o "$outdir/pjx" ./cmd/pjx
+            tar -C "$outdir" -czf "dist/pjx-${VERSION}-${os}-${arch}.tar.gz" pjx
+            rm -rf "$outdir"
+          done
+
+      - name: Verify built binary version
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          checkdir="$(mktemp -d)"
+          trap 'rm -rf "$checkdir"' EXIT
+          tar -xzf "dist/pjx-${VERSION}-linux-amd64.tar.gz" -C "$checkdir"
+          actual="$("$checkdir/pjx" --version | awk '{print $NF}')"
+          if [ "$actual" != "$VERSION" ]; then
+            echo "::error::Built binary version ($actual) does not match tag version ($VERSION)"
+            exit 1
+          fi
+
+      - name: Package plugins and install script
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          tar -czf "dist/pjx-${VERSION}-plugins.tar.gz" \
+            -C . plugins/project-manager plugins/dms plugins/dms-widget
+          install -m 755 install.sh dist/install.sh
+
+      - name: Generate SHA256 checksums
+        working-directory: dist
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Install git-cliff
+        uses: taiki-e/install-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tool: git-cliff
+
+      - name: Generate release notes with git-cliff
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          RELEASE_COMMIT="$(git rev-parse "${TAG}^{commit}")"
+          RELEASE_SUMMARY="$(git log -1 --format=%b "$RELEASE_COMMIT")"
+          CHANGELOG="$(git-cliff --config cliff.toml --latest --tag "$TAG" --strip header)"
+
+          {
+            echo "## projx v${VERSION}"
+            echo ""
+            if [ -n "$RELEASE_SUMMARY" ]; then
+              printf '%s\n\n' "$RELEASE_SUMMARY"
+            fi
+            if printf '%s\n' "$CHANGELOG" | grep -q '^- '; then
+              printf '%s\n\n' "$CHANGELOG"
+            fi
+            cat <<EOF
+          ### Included artifacts
+
+          - \`pjx-${VERSION}-linux-amd64.tar.gz\`
+          - \`pjx-${VERSION}-linux-arm64.tar.gz\`
+          - \`pjx-${VERSION}-darwin-amd64.tar.gz\`
+          - \`pjx-${VERSION}-darwin-arm64.tar.gz\`
+          - \`pjx-${VERSION}-plugins.tar.gz\` — Noctalia and DMS plugin files.
+          - \`install.sh\` — Installer script (binary by default; \`--with-plugins\` to include plugins).
+          - \`SHA256SUMS.txt\` — SHA-256 checksums for all release artifacts.
+
+          ### Installation
+
+          \`\`\`sh
+          curl -fsSL https://github.com/bal16/projx/releases/latest/download/install.sh | sh
+          \`\`\`
+
+          To also install the Noctalia and DMS plugins:
+
+          \`\`\`sh
+          curl -fsSL https://github.com/bal16/projx/releases/latest/download/install.sh | sh -s -- --with-plugins
+          \`\`\`
+
+          Or install manually:
+
+          \`\`\`sh
+          tar -xzf pjx-${VERSION}-linux-amd64.tar.gz
+          mkdir -p ~/.local/bin
+          install -m 755 pjx ~/.local/bin/pjx
+          \`\`\`
+          EOF
+          } > RELEASE_NOTES.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: projx v${{ steps.meta.outputs.version }}
+          body_path: RELEASE_NOTES.md
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          files: |
+            dist/pjx-*.tar.gz
+            dist/install.sh
+            dist/SHA256SUMS.txt
+
+      - name: Verify published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          EXPECTED_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          actual_prerelease="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)"
+          if [ "$actual_prerelease" != "$EXPECTED_PRERELEASE" ]; then
+            echo "::error::Release prerelease flag is $actual_prerelease, expected $EXPECTED_PRERELEASE"
+            exit 1
+          fi
+
+          actual_assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort)"
+          expected_assets="$(printf '%s\n' \
+            "SHA256SUMS.txt" \
+            "install.sh" \
+            "pjx-${VERSION}-darwin-amd64.tar.gz" \
+            "pjx-${VERSION}-darwin-arm64.tar.gz" \
+            "pjx-${VERSION}-linux-amd64.tar.gz" \
+            "pjx-${VERSION}-linux-arm64.tar.gz" \
+            "pjx-${VERSION}-plugins.tar.gz" | sort)"
+          if [ "$actual_assets" != "$expected_assets" ]; then
+            echo "::error::Published release assets do not match expected list"
+            printf 'Actual:\n%s\nExpected:\n%s\n' "$actual_assets" "$expected_assets"
+            exit 1
+          fi
