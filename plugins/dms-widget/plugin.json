@@ -1,7 +1,7 @@
 {
   "id": "projxCurrentProject",
   "name": "projx Current Project",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "projx",
   "description": "Bar widget showing the current project name (based on working directory)",
   "type": "widget",
