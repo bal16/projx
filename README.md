@@ -12,6 +12,30 @@ choice (Zed, VS Code, Neovim, ...) with a single command.
 
 Built to feed desktop shell launchers (Noctalia, DMS) and the terminal.
 
+## Install
+
+Prebuilt binaries for Linux and macOS (amd64/arm64) are published on
+[GitHub Releases](https://github.com/bal16/projx/releases).
+
+```sh
+# Install the latest binary to ~/.local/bin
+curl -fsSL https://github.com/bal16/projx/releases/latest/download/install.sh | sh
+
+# Also install the Noctalia and DMS plugins
+curl -fsSL https://github.com/bal16/projx/releases/latest/download/install.sh | sh -s -- --with-plugins
+
+# Pin a version or choose an install directory
+curl -fsSL https://github.com/bal16/projx/releases/latest/download/install.sh | sh -s -- --version v0.3.0 --dir ~/.local/bin
+```
+
+Or build from source:
+
+```sh
+go install github.com/bal16/projx/cmd/pjx@latest
+# or
+make build
+```
+
 ## Why
 
 - **One list for every project**, regardless of which editor you use.
@@ -25,9 +49,11 @@ Built to feed desktop shell launchers (Noctalia, DMS) and the terminal.
 - Aliases, tags, groups, favorites
 - Auto-scan directories for projects (by markers like `.git`, `Cargo.toml`, `package.json`)
 - Import from Zed, VS Code, Cursor, VSCodium, Windsurf, and the Project Manager extension
-- Cached git branch + dirty file count
+- Cached git branch + detailed status breakdown (staged/unstaged/untracked)
+- Cached GitHub info (open PR/issue counts) for GitHub repositories
+- Interactive TUI with preview pane, inline project editing, and command autocomplete
 - Workspace sets (open several repos together)
-- Editor profiles (VS Code profiles) per project
+- Editor profiles (VS Code profiles) per project and quick editor switching
 - `doctor` / `prune` for missing or renamed paths
 - Export / import JSON backups
 - Shell completion (bash, zsh, fish)
@@ -35,9 +61,6 @@ Built to feed desktop shell launchers (Noctalia, DMS) and the terminal.
 ## Quick start
 
 ```sh
-# Install
-go install github.com/bal16/projx/cmd/pjx@latest
-
 # Auto-discover git repositories
 pjx scan ~/projects ~/workspace --max-depth 2
 
@@ -82,8 +105,9 @@ For permanent setup (and zsh `fpath`/`compinit` notes), see
 - **Noctalia v5** — `plugins/project-manager/` (launcher trigger `/pjx`)
 - **DMS (DankMaterialShell)** — `plugins/dms/` (launcher trigger `pjx`)
 
-Both call `pjx list --format=delimited` and `pjx open`. See
-[docs/PLUGINS.md](docs/PLUGINS.md) for installation.
+Both call `pjx list --format=delimited` and `pjx open`. Install them with
+`install.sh --with-plugins`, or see [docs/PLUGINS.md](docs/PLUGINS.md) for
+manual setup.
 
 ## Data locations
 
@@ -105,4 +129,4 @@ For dev/CI isolation use `PROJX_HOME` or `PROJX_*_DIR`. See
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
