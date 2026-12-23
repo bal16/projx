@@ -133,6 +133,8 @@ jobs:
               printf '%s\n\n' "$RELEASE_SUMMARY"
             fi
             if printf '%s\n' "$CHANGELOG" | grep -q '^- '; then
+              echo "### Changes"
+              echo ""
               printf '%s\n\n' "$CHANGELOG"
             fi
             cat <<EOF
